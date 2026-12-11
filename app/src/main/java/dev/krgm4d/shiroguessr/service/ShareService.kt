@@ -4,12 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.core.content.FileProvider
 import dev.krgm4d.shiroguessr.R
 import dev.krgm4d.shiroguessr.model.GameState
+import java.io.File
 import java.text.NumberFormat
 
 /**
- * Service for generating share text and performing share/clipboard operations.
+ * Service for generating share text and image, and performing share/clipboard operations.
  *
  * The share text format matches the iOS version's `ShareService.swift` exactly,
  * including star rating calculation and score formatting.
@@ -22,6 +25,7 @@ class ShareService {
         private const val HEADER = "白Guessr \uD83C\uDFA8"
         private const val MAX_SCORE = "5,000"
         private const val STAR = "\u2B50"
+        private const val SHARE_IMAGE_PATH = "share/result.png"
     }
 
     /**
@@ -141,7 +145,7 @@ class ShareService {
     }
 
     /**
-     * Opens the Android share sheet with the game results text.
+     * Opens the Android share sheet with the result card image and the results text.
      *
      * Uses [Intent.ACTION_SEND] to launch the system share dialog,
      * allowing the user to share results via any installed app.
@@ -153,10 +157,26 @@ class ShareService {
         val text = generateShareText(context, gameState)
         if (text.isEmpty()) return
 
+        val imageFile = File(context.cacheDir, SHARE_IMAGE_PATH)
+        imageFile.parentFile?.mkdirs()
+        imageFile.outputStream().use { stream ->
+            ShareCardRenderer.render(context, gameState)
+                .compress(Bitmap.CompressFormat.PNG, 100, stream)
+        }
+        val imageUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            imageFile,
+        )
+
         val sendIntent = Intent().apply {
             action = Intent.ACTION_SEND
+            putExtra(Intent.EXTRA_STREAM, imageUri)
             putExtra(Intent.EXTRA_TEXT, text)
-            type = "text/plain"
+            type = "image/png"
+            // The chooser preview reads the image through clipData, not EXTRA_STREAM
+            clipData = ClipData.newRawUri(null, imageUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val shareIntent = Intent.createChooser(sendIntent, null)
         shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
