@@ -1,5 +1,6 @@
 package dev.krgm4d.shiroguessr.ui.screen
 
+import android.app.Activity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -49,6 +50,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +61,7 @@ import dev.krgm4d.shiroguessr.R
 import dev.krgm4d.shiroguessr.model.GameRound
 import dev.krgm4d.shiroguessr.model.GameState
 import dev.krgm4d.shiroguessr.model.RGBColor
+import dev.krgm4d.shiroguessr.service.ReviewPromptManager
 import dev.krgm4d.shiroguessr.ui.component.MdFilledButton
 import dev.krgm4d.shiroguessr.ui.component.MdOutlinedButton
 import dev.krgm4d.shiroguessr.ui.component.calculateStarRating
@@ -88,6 +91,9 @@ private const val BURST_SMALL_THRESHOLD = 3000
 
 /** Stagger delay between round rows in milliseconds. */
 private const val ROUND_STAGGER_DELAY_MS = 100L
+
+/** Delay between the final score being shown and the review prompt. */
+private const val REVIEW_PROMPT_DELAY_MS = 1000L
 
 /**
  * Result screen displayed after all game rounds are completed.
@@ -129,8 +135,21 @@ fun ResultScreen(
         return
     }
 
+    val context = LocalContext.current
+    val reviewPromptManager = remember { ReviewPromptManager(context) }
+    var scoreShown by remember { mutableStateOf(false) }
+    val totalScore = gameState!!.totalScore
+    LaunchedEffect(scoreShown) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        if (scoreShown && reviewPromptManager.shouldRequestReview(totalScore)) {
+            delay(REVIEW_PROMPT_DELAY_MS)
+            reviewPromptManager.requestReview(activity)
+        }
+    }
+
     ResultScreenContent(
         gameState = gameState!!,
+        onScoreShown = { scoreShown = true },
         onPlayAgain = onPlayAgain,
         onShareResults = onShareResults,
         onCopyToClipboard = onCopyToClipboard,
@@ -155,6 +174,7 @@ fun ResultScreen(
  * @param onShareResults Callback for sharing
  * @param onCopyToClipboard Callback for copying
  * @param modifier Optional modifier
+ * @param onScoreShown Callback invoked once the count-up reaches the total score
  */
 @Composable
 private fun ResultScreenContent(
@@ -163,6 +183,7 @@ private fun ResultScreenContent(
     onShareResults: () -> Unit,
     onCopyToClipboard: () -> Unit,
     modifier: Modifier = Modifier,
+    onScoreShown: () -> Unit = {},
 ) {
     // Trigger the count-up animation
     var animateScore by remember { mutableStateOf(false) }
@@ -191,6 +212,7 @@ private fun ResultScreenContent(
     LaunchedEffect(animatedScore) {
         if (animatedScore == gameState.totalScore && !hasTriggeredBurst && animateScore) {
             hasTriggeredBurst = true
+            onScoreShown()
             val targetScale = when {
                 gameState.totalScore >= BURST_LARGE_THRESHOLD -> 1.25f
                 gameState.totalScore >= BURST_SMALL_THRESHOLD -> 1.12f
